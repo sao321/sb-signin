@@ -1,7 +1,6 @@
 import os
 import sys
 import re
-from urllib.parse import urljoin
 from curl_cffi import requests
 
 def main():
@@ -11,7 +10,7 @@ def main():
         print("❌ Error: BBS_COOKIE secret is missing!")
         sys.exit(1)
 
-    signin_url = "https://sb.sb/signin/"
+    signin_url = "https://sb.sb/checkin/"
     user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
     # Initialize session with Chrome impersonation
@@ -43,23 +42,13 @@ def main():
         sys.exit(0)
 
     # Extract CSRF token
-    csrf_match = re.search(r'name="_csrf" value="([^"]+)"', html)
-    if not csrf_match:
+    match = re.search(r'name="_csrf"\s+value="([^"]+)"', html) or re.search(r'value="([^"]+)"\s+name="_csrf"', html)
+    if not match:
         print("❌ Error: Could not find _csrf token in HTML. Response might be blocked by a challenge.")
         sys.exit(1)
     
-    csrf_token = csrf_match.group(1)
-    print("Extracted CSRF token.")
-
-    # Dynamically resolve form action target
-    action_match = re.search(r'<form[^>]+action=["\']([^"\']*)["\']', html, re.IGNORECASE)
-    if action_match and action_match.group(1):
-        post_url = urljoin(signin_url, action_match.group(1))
-    else:
-        # Fallback: Strip trailing slash if present
-        post_url = signin_url.rstrip('/') if signin_url.endswith('/') else signin_url
-
-    print(f"Submitting sign-in request to: {post_url}")
+    csrf_token = match.group(1)
+    print("Extracted CSRF token. Submitting sign-in...")
 
     # Step 2: POST sign-in request
     post_headers = {
@@ -71,7 +60,7 @@ def main():
 
     try:
         post_response = session.post(
-            post_url, 
+            signin_url, 
             data={'_csrf': csrf_token}, 
             headers=post_headers, 
             timeout=30
@@ -82,11 +71,12 @@ def main():
         print(f"❌ Failed to submit sign-in request: {e}")
         sys.exit(1)
 
-    if "今日已签到" in post_html or post_response.status_code == 200:
+    if "今日已签到" in post_html or "签到成功" in post_html:
         print("✅ Success: Sign-in completed successfully!")
         parse_and_print_stats(post_html)
     else:
         print("❌ Error: Unrecognized response after submitting sign-in.")
+        print(f"Response snippet: {post_html[:300]}...")
         sys.exit(1)
 
 def parse_and_print_stats(html):

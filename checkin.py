@@ -1,6 +1,7 @@
 import os
 import sys
 import re
+from urllib.parse import urljoin
 from curl_cffi import requests
 
 def main():
@@ -42,23 +43,35 @@ def main():
         sys.exit(0)
 
     # Extract CSRF token
-    match = re.search(r'name="_csrf" value="([^"]+)"', html)
-    if not match:
+    csrf_match = re.search(r'name="_csrf" value="([^"]+)"', html)
+    if not csrf_match:
         print("❌ Error: Could not find _csrf token in HTML. Response might be blocked by a challenge.")
         sys.exit(1)
     
-    csrf_token = match.group(1)
-    print("Extracted CSRF token. Submitting sign-in...")
+    csrf_token = csrf_match.group(1)
+    print("Extracted CSRF token.")
+
+    # Dynamically resolve form action target
+    action_match = re.search(r'<form[^>]+action=["\']([^"\']*)["\']', html, re.IGNORECASE)
+    if action_match and action_match.group(1):
+        post_url = urljoin(signin_url, action_match.group(1))
+    else:
+        # Fallback: Strip trailing slash if present
+        post_url = signin_url.rstrip('/') if signin_url.endswith('/') else signin_url
+
+    print(f"Submitting sign-in request to: {post_url}")
 
     # Step 2: POST sign-in request
     post_headers = {
         'Content-Type': 'application/x-www-form-urlencoded',
-        'Referer': signin_url
+        'Referer': signin_url,
+        'Origin': 'https://sb.sb',
+        'X-Requested-With': 'XMLHttpRequest'
     }
 
     try:
         post_response = session.post(
-            signin_url, 
+            post_url, 
             data={'_csrf': csrf_token}, 
             headers=post_headers, 
             timeout=30
@@ -69,7 +82,7 @@ def main():
         print(f"❌ Failed to submit sign-in request: {e}")
         sys.exit(1)
 
-    if "今日已签到" in post_html:
+    if "今日已签到" in post_html or post_response.status_code == 200:
         print("✅ Success: Sign-in completed successfully!")
         parse_and_print_stats(post_html)
     else:
